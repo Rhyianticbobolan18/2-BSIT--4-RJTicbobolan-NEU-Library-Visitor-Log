@@ -75,11 +75,32 @@ if (isset($_POST['check_user'])) {
         }
 
         // 3. If NOT blocked, check if they already logged in TODAY
-        $check_log = $conn->prepare("SELECT logID FROM history_logs WHERE user_identifier = ? AND date = CURDATE()");
+        $check_log = $conn->prepare("SELECT logID, time, reason, time_out FROM history_logs WHERE user_identifier = ? AND date = CURDATE() LIMIT 1");
         $check_log->bind_param("s", $found_id);
         $check_log->execute();
-        if ($check_log->get_result()->num_rows > 0) {
-            header("Location: index.php?error=already_logged");
+        $log_row = $check_log->get_result()->fetch_assoc();
+        if ($log_row) {
+            if (empty($log_row['time_out'])) {
+                // Already checked in but NOT yet checked out — offer checkout
+                $_SESSION['checkout_uid'] = $found_id;
+                $_SESSION['checkout_info'] = [
+                    'time_in'  => $log_row['time'],
+                    'reason'   => $log_row['reason'],
+                    'name'     => $user_data['firstName'] . ' ' . $user_data['lastName'],
+                    'dept'     => $user_data['departmentID'],
+                    'type'     => $user_data['type'],
+                    'img'      => $user_data['profile_image'] ?? '',
+                ];
+                header("Location: index.php?checkout=1");
+            } else {
+                // Already fully checked in AND out today
+                $_SESSION['today_log'] = [
+                    'time_in'  => $log_row['time'],
+                    'time_out' => $log_row['time_out'],
+                    'reason'   => $log_row['reason'],
+                ];
+                header("Location: index.php?error=already_logged");
+            }
             exit();
         } else {
             $_SESSION['user_id'] = $found_id;
@@ -95,6 +116,42 @@ if (isset($_POST['check_user'])) {
 $count_query = $conn->query("SELECT COUNT(*) as total FROM history_logs WHERE DATE(date) = CURDATE()");
 $visitor_data = $count_query->fetch_assoc();
 $todays_count = $visitor_data['total'] ?? 0;
+
+// Checkout flow data
+$checkout_info = null;
+if (isset($_GET['checkout']) && isset($_SESSION['checkout_info'])) {
+    $checkout_info = $_SESSION['checkout_info'];
+}
+
+// Checkout success data
+$checkout_log_data = null;
+if (isset($_GET['status']) && $_GET['status'] === 'checkout_success' && isset($_SESSION['checkout_success_uid'])) {
+    $co_uid = $_SESSION['checkout_success_uid'];
+    unset($_SESSION['checkout_success_uid']);
+    $co_stmt = $conn->prepare("
+        SELECT h.date, h.time, h.time_out, h.reason,
+               COALESCE(s.firstName, e.firstName) as fName,
+               COALESCE(s.lastName, e.lastName) as lName,
+               COALESCE(s.departmentID, e.departmentID) as dept,
+               COALESCE(s.profile_image, e.profile_image) as img,
+               CASE WHEN s.studentID IS NOT NULL THEN 'student' ELSE 'admin' END as user_type
+        FROM history_logs h
+        LEFT JOIN students s ON h.user_identifier = s.studentID
+        LEFT JOIN employees e ON h.user_identifier = e.emplID
+        WHERE h.user_identifier = ? AND h.date = CURDATE()
+        ORDER BY h.logID DESC LIMIT 1
+    ");
+    $co_stmt->bind_param("s", $co_uid);
+    $co_stmt->execute();
+    $checkout_log_data = $co_stmt->get_result()->fetch_assoc();
+}
+
+// Already logged details
+$today_log = null;
+if (isset($_GET['error']) && $_GET['error'] === 'already_logged' && isset($_SESSION['today_log'])) {
+    $today_log = $_SESSION['today_log'];
+    unset($_SESSION['today_log']);
+}
 ?>
 
 <!DOCTYPE html>
@@ -236,34 +293,48 @@ $todays_count = $visitor_data['total'] ?? 0;
             <div class="divcardmain">
                 <?php if (isset($_GET['error']) && $_GET['error'] == 'already_logged'): ?>
                     <div class="alert alert-warning alert-dismissible fade show p-2 mb-3 shadow-sm" role="alert" style="border-radius: 12px; border-left: 4px solid #ffc107;">
-                        <div class="d-flex align-items-center">
-                        <i class="bi bi-exclamation-triangle-fill text-warning fs-5 me-2"></i>
-                            <div style="font-size: 0.75rem; line-height: 1.2;">
-                            <strong class="d-block">ACCESS DENIED</strong>
-                                You have already recorded an entry for today.
+                        <div class="d-flex align-items-start">
+                            <i class="bi bi-exclamation-triangle-fill text-warning fs-5 me-2 mt-1 flex-shrink-0"></i>
+                            <div style="font-size: 0.78rem; line-height: 1.4; flex: 1;">
+                                <strong class="d-block mb-1">VISIT ALREADY COMPLETED TODAY</strong>
+                                You have already checked in and out of the library today.
+                                <?php if ($today_log): ?>
+                                <div class="mt-2 d-flex gap-3 flex-wrap">
+                                    <span><i class="bi bi-box-arrow-in-right me-1"></i>In: <strong><?php echo date('h:i A', strtotime($today_log['time_in'])); ?></strong></span>
+                                    <span><i class="bi bi-box-arrow-right me-1"></i>Out: <strong><?php echo date('h:i A', strtotime($today_log['time_out'])); ?></strong></span>
+                                    <span><i class="bi bi-tag me-1"></i><?php echo htmlspecialchars($today_log['reason']); ?></span>
+                                </div>
+                                <?php endif; ?>
                             </div>
-                        <button type="button" class="btn-close small" data-bs-dismiss="alert" style="padding: 0.8rem;"></button>
+                            <button type="button" class="btn-close small" data-bs-dismiss="alert" style="padding: 0.8rem;"></button>
                         </div>
                     </div>
                 <?php endif; ?>
 
                 <?php 
-                if (isset($_GET['status']) && $_GET['status'] == 'success'): 
-                    $stmt = $conn->prepare("
-                        SELECT h.date, h.time, h.reason,
-                               COALESCE(s.firstName, e.firstName) as fName, 
-                               COALESCE(s.lastName, e.lastName) as lName,
-                               COALESCE(s.departmentID, e.departmentID) as dept,
-                               COALESCE(s.profile_image, e.profile_image) as img,
-                               CASE WHEN s.studentID IS NOT NULL THEN 'Student' ELSE 'Faculty/Staff' END as display_role,
-                               CASE WHEN s.studentID IS NOT NULL THEN 'student' ELSE 'admin' END as user_type
-                        FROM history_logs h
-                        LEFT JOIN students s ON h.user_identifier = s.studentID
-                        LEFT JOIN employees e ON h.user_identifier = e.emplID
-                        ORDER BY h.logID DESC LIMIT 1
-                    ");
-                    $stmt->execute();
-                    $logData = $stmt->get_result()->fetch_assoc();
+                if (isset($_GET['status']) && $_GET['status'] == 'success'):
+                    $last_log_id = $_SESSION['last_log_id'] ?? null;
+                    unset($_SESSION['last_log_id']);
+                    $logData = null;
+                    if ($last_log_id) {
+                        $stmt = $conn->prepare("
+                            SELECT h.date, h.time, h.reason,
+                                   COALESCE(s.firstName, e.firstName) as fName,
+                                   COALESCE(s.lastName, e.lastName) as lName,
+                                   COALESCE(s.departmentID, e.departmentID) as dept,
+                                   COALESCE(s.profile_image, e.profile_image) as img,
+                                   CASE WHEN s.studentID IS NOT NULL THEN 'Student' ELSE 'Faculty/Staff' END as display_role,
+                                   CASE WHEN s.studentID IS NOT NULL THEN 'student' ELSE 'admin' END as user_type
+                            FROM history_logs h
+                            LEFT JOIN students s ON h.user_identifier = s.studentID
+                            LEFT JOIN employees e ON h.user_identifier = e.emplID
+                            WHERE h.logID = ?
+                        ");
+                        $stmt->bind_param("i", $last_log_id);
+                        $stmt->execute();
+                        $logData = $stmt->get_result()->fetch_assoc();
+                    }
+                    if ($logData):
                 ?>
                 <div class="modal fade" id="successModal" tabindex="-1" data-bs-backdrop="true" data-bs-keyboard="true">
                     <div class="modal-dialog modal-dialog-centered modal-lg">
@@ -338,11 +409,11 @@ $todays_count = $visitor_data['total'] ?? 0;
                         }, 1000);
                         successModalElement.addEventListener('hidden.bs.modal', () => {
                             clearInterval(countdown);
-                            window.history.replaceState(null, null, window.location.pathname);
+                            window.location.href = 'index.php';
                         });
                     });
                 </script>
-                <?php endif; ?>
+                <?php endif; endif; ?>
 
                 <h2 class="fw-800 h4 mb-1">Library Access Entry</h2>
                 <p class="text-muted small mb-4">Please verify your identity to proceed</p>
@@ -400,6 +471,107 @@ $todays_count = $visitor_data['total'] ?? 0;
             $errorMessage = 'Only NEU institutional emails are allowed to enter the library.';
         }
     ?>
+    <?php if ($checkout_info): ?>
+    <div class="modal fade" id="checkoutModal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 30px; overflow: hidden;">
+                <div class="modal-header border-0 pb-0 pt-4 justify-content-center">
+                    <img src="assets/neu.png" alt="NEU" style="height: 50px;">
+                </div>
+                <div class="modal-body text-center px-5 pt-3 pb-4">
+                    <div class="mx-auto mb-3 d-flex align-items-center justify-content-center shadow" style="width:75px; height:75px; border-radius:50%; background:#0038a8;">
+                        <i class="bi bi-box-arrow-right text-white" style="font-size:2rem;"></i>
+                    </div>
+                    <h4 class="fw-bold mb-1" style="color:#0038a8;">Check Out?</h4>
+                    <p class="text-muted small mb-3">You already checked in today.</p>
+                    <div class="bg-light rounded-4 p-3 text-start mb-4" style="font-size:0.85rem;">
+                        <div class="fw-bold mb-2"><?php echo htmlspecialchars($checkout_info['name']); ?></div>
+                        <div class="d-flex gap-3 flex-wrap text-muted">
+                            <span><i class="bi bi-box-arrow-in-right me-1"></i>In: <strong class="text-dark"><?php echo date('h:i A', strtotime($checkout_info['time_in'])); ?></strong></span>
+                            <span><i class="bi bi-tag me-1"></i><?php echo htmlspecialchars($checkout_info['reason']); ?></span>
+                        </div>
+                    </div>
+                    <form method="POST" action="entrynavpages/process_checkout.php">
+                        <input type="hidden" name="confirm_checkout" value="1">
+                        <button type="submit" class="btn btn-primary w-100 py-3 fw-bold mb-2" style="border-radius:12px; background:#0038a8; border:none;">
+                            <i class="bi bi-box-arrow-right me-2"></i>YES, CHECK OUT NOW
+                        </button>
+                    </form>
+                    <button type="button" class="btn btn-outline-secondary w-100 py-2 fw-bold" style="border-radius:12px;" onclick="window.location.href='index.php'">Cancel</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            new bootstrap.Modal(document.getElementById('checkoutModal')).show();
+        });
+    </script>
+    <?php endif; ?>
+
+    <?php if ($checkout_log_data): ?>
+    <div class="modal fade" id="checkoutSuccessModal" tabindex="-1" data-bs-backdrop="true" data-bs-keyboard="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content text-center border-0 shadow-lg" style="border-radius: 30px; overflow: hidden;">
+                <div class="modal-body p-5">
+                    <div class="mb-4 mt-2">
+                        <img src="assets/neu.png" alt="NEU Logo" class="mb-2" style="height: 70px;">
+                        <div class="fw-bold mb-3" style="color: black; font-size: 1.1rem; letter-spacing: 0.5px;">NEW ERA UNIVERSITY LIBRARY</div>
+                        <div class="mx-auto d-flex align-items-center justify-content-center shadow" style="width:90px; height:90px; border-radius:50%; background:#0f766e;">
+                            <i class="bi bi-door-closed text-white" style="font-size:2.5rem;"></i>
+                        </div>
+                        <h2 class="fw-bold mt-3 mb-0" style="color:#0038a8;">CHECKED OUT SUCCESSFULLY</h2>
+                        <p class="text-muted fw-semibold">Thank you for visiting the NEU Library!</p>
+                    </div>
+                    <div class="row align-items-center text-start bg-secondary-subtle rounded-4 p-4 mx-md-2">
+                        <div class="col-md-4 text-center mb-3 mb-md-0">
+                            <?php
+                                $coImg = $checkout_log_data['img'] ?? '';
+                                $coImgSrc = (!empty($coImg) && preg_match('/^https?:\\/\\//i', $coImg))
+                                    ? $coImg
+                                    : "profilepictures/" . $checkout_log_data['user_type'] . "/" . $coImg;
+                                $coName = htmlspecialchars($checkout_log_data['fName'] . ' ' . $checkout_log_data['lName']);
+                            ?>
+                            <img src="<?php echo htmlspecialchars($coImgSrc); ?>"
+                                 class="rounded-circle border border-5 border-white shadow-sm"
+                                 style="width:160px; height:160px; object-fit:cover;"
+                                 onerror="this.src='https://ui-avatars.com/api/?name=<?php echo urlencode($checkout_log_data['fName'] . ' ' . $checkout_log_data['lName']); ?>&background=0f766e&color=fff&bold=true'">
+                        </div>
+                        <div class="col-md-8 ps-md-4">
+                            <div class="mb-3">
+                                <label class="small text-uppercase fw-bold text-muted">Name</label>
+                                <div class="h3 fw-bold text-dark mb-0"><?php echo $coName; ?></div>
+                            </div>
+                            <div class="d-flex gap-4 pt-2 border-top flex-wrap">
+                                <div><label class="small text-uppercase fw-bold text-muted">Date</label><div class="fw-bold text-dark"><?php echo date("M d, Y", strtotime($checkout_log_data['date'])); ?></div></div>
+                                <div><label class="small text-uppercase fw-bold text-muted">Time In</label><div class="fw-bold text-dark"><?php echo date("h:i A", strtotime($checkout_log_data['time'])); ?></div></div>
+                                <div><label class="small text-uppercase fw-bold text-muted">Time Out</label><div class="fw-bold" style="color:#0f766e;"><?php echo date("h:i A", strtotime($checkout_log_data['time_out'])); ?></div></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mt-4 fs-5 text-muted">Closing in <span id="coTimerText" class="fw-bold" style="color:#0038a8;">30</span>...</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const el = document.getElementById('checkoutSuccessModal');
+            const modal = new bootstrap.Modal(el);
+            const timerText = document.getElementById('coTimerText');
+            let t = 30;
+            modal.show();
+            const cd = setInterval(() => {
+                t--;
+                if (t >= 0) timerText.innerText = t;
+                if (t <= 5) timerText.style.color = '#dc3545';
+                if (t <= 0) { clearInterval(cd); modal.hide(); }
+            }, 1000);
+            el.addEventListener('hidden.bs.modal', () => { clearInterval(cd); window.location.href = 'index.php'; });
+        });
+    </script>
+    <?php endif; ?>
+
     <div class="modal fade" id="noRecordModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content border-0 shadow" style="border-radius: 20px;">
@@ -517,6 +689,8 @@ $todays_count = $visitor_data['total'] ?? 0;
 
         // MODIFIED: Added sound trigger logic
         function onScanSuccess(decodedText) {
+            // Don't process a scan if any modal is currently open
+            if (document.querySelector('.modal.show')) return;
             if (/^\d{7}$/.test(decodedText)) {
                 // Play sound
                 const beep = document.getElementById('scanSound');

@@ -3,11 +3,7 @@ session_start();
 require_once '../includes/db_connect.php'; 
 require_once '../includes/csrf.php';
 
-// 1. SECURITY CHECK
-if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true) {
-    header("Location: login.php");
-    exit();
-}
+require_once '../includes/session_guard.php';
 
 // --- DATA FETCHING LOGIC ---
 $search = isset($_GET['search']) ? trim($_GET['search']) : '';

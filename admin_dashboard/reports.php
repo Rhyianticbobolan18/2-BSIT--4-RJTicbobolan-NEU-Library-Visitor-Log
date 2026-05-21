@@ -3,15 +3,12 @@ session_start();
 require_once '../includes/db_connect.php';
 require_once '../includes/csrf.php';
 
-// 1. SECURITY CHECK
-if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true) {
-    header("Location: login.php");
-    exit();
-}
+require_once '../includes/session_guard.php';
 
 // --- AJAX STATUS UPDATE HANDLER ---
 if (isset($_POST['ajax_update'])) {
-    $rid = $_POST['report_id'];
+    csrf_require();
+    $rid = (int)$_POST['report_id'];
     $newStatus = $_POST['new_status'];
     $stmt = $conn->prepare("UPDATE problem_reports SET status = ? WHERE reportID = ?");
     $stmt->bind_param("si", $newStatus, $rid);
@@ -319,10 +316,11 @@ $typeOptions = $conn->query("SELECT DISTINCT issue_type FROM problem_reports");
             $.ajax({
                 url: 'reports.php',
                 method: 'POST',
-                data: { 
-                    ajax_update: 1, 
-                    report_id: reportID, 
-                    new_status: newStatus 
+                data: {
+                    ajax_update: 1,
+                    report_id: reportID,
+                    new_status: newStatus,
+                    csrf_token: $('input[name="csrf_token"]').val()
                 },
                 dataType: 'json',
                 success: function(response) {

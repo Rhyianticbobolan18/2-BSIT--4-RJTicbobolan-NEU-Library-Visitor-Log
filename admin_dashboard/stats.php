@@ -2,10 +2,7 @@
 session_start();
 require_once '../includes/db_connect.php';
 
-if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true) {
-    header("Location: login.php");
-    exit();
-}
+require_once '../includes/session_guard.php';
 
 $adminID = $_SESSION['emplID'];
 $adminQuery = $conn->prepare("SELECT profile_image, firstName, lastName FROM employees WHERE emplID = ?");
@@ -193,6 +190,7 @@ $reasons = $conn->query("SELECT DISTINCT reason FROM history_logs ORDER BY reaso
             <div class="stat-label">Total Visits</div>
             <div class="stat-value text-blue" id="statTotal">0</div>
             <div class="stat-sub" id="statRange">Last 30 days</div>
+            <div class="stat-sub" id="statAvgDay" style="color:#aaa;font-size:0.7rem;margin-top:2px;"></div>
         </div>
         <div class="stat-card">
             <div class="stat-label">Unique Visitors</div>
@@ -212,7 +210,7 @@ $reasons = $conn->query("SELECT DISTINCT reason FROM history_logs ORDER BY reaso
         <div class="stat-card">
             <div class="stat-label">Blocked Visits</div>
             <div class="stat-value" style="color:#dc2626;" id="statBlocked">0</div>
-            <div class="stat-sub">Blocked accounts activity</div>
+            <div class="stat-sub">By currently blocked accounts</div>
         </div>
     </div>
 
@@ -312,6 +310,8 @@ $reasons = $conn->query("SELECT DISTINCT reason FROM history_logs ORDER BY reaso
             $('#statEmployees').text((summary.employeeVisits || 0).toLocaleString());
             $('#statBlocked').text((summary.blockedVisits || 0).toLocaleString());
             $('#statRange').text(summary.rangeLabel || '');
+            const avg = summary.avgPerDay || 0;
+            $('#statAvgDay').text(avg > 0 ? '~' + avg + ' avg/day' : '');
 
             renderTrend(data.trend || {labels: [], counts: []});
             renderType(data.types || []);
@@ -323,13 +323,18 @@ $reasons = $conn->query("SELECT DISTINCT reason FROM history_logs ORDER BY reaso
         });
     }
 
+    function fmtDate(d) {
+        const [y, m, day] = d.split('-').map(Number);
+        return new Date(y, m - 1, day).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    }
+
     function renderTrend(trend) {
         const ctx = document.getElementById('trendChart').getContext('2d');
         if (charts.trend) charts.trend.destroy();
         charts.trend = new Chart(ctx, {
             type: 'line',
             data: {
-                labels: trend.labels,
+                labels: trend.labels.map(fmtDate),
                 datasets: [{
                     label: 'Visits',
                     data: trend.counts,
@@ -402,7 +407,7 @@ $reasons = $conn->query("SELECT DISTINCT reason FROM history_logs ORDER BY reaso
         charts.blocked = new Chart(ctx, {
             type: 'line',
             data: {
-                labels: blockedTrend.labels,
+                labels: blockedTrend.labels.map(fmtDate),
                 datasets: [{
                     label: 'Blocked Visits',
                     data: blockedTrend.counts,

@@ -112,11 +112,30 @@ if ($found_id) {
         exit();
     }
 
-    $check_log = $conn->prepare("SELECT logID FROM history_logs WHERE user_identifier = ? AND date = CURDATE()");
+    $check_log = $conn->prepare("SELECT logID, time, reason, time_out FROM history_logs WHERE user_identifier = ? AND date = CURDATE() LIMIT 1");
     $check_log->bind_param("s", $found_id);
     $check_log->execute();
-    if ($check_log->get_result()->num_rows > 0) {
-        header('Location: ../index.php?error=already_logged');
+    $log_row = $check_log->get_result()->fetch_assoc();
+    if ($log_row) {
+        if (empty($log_row['time_out'])) {
+            $_SESSION['checkout_uid'] = $found_id;
+            $_SESSION['checkout_info'] = [
+                'time_in' => $log_row['time'],
+                'reason'  => $log_row['reason'],
+                'name'    => $user_data['firstName'] . ' ' . $user_data['lastName'],
+                'dept'    => $user_data['departmentID'],
+                'type'    => $user_data['type'],
+                'img'     => $user_data['profile_image'] ?? '',
+            ];
+            header('Location: ../index.php?checkout=1');
+        } else {
+            $_SESSION['today_log'] = [
+                'time_in'  => $log_row['time'],
+                'time_out' => $log_row['time_out'],
+                'reason'   => $log_row['reason'],
+            ];
+            header('Location: ../index.php?error=already_logged');
+        }
         exit();
     }
 

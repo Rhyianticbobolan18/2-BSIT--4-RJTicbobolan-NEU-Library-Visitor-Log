@@ -200,11 +200,12 @@ $stmt_insert = $conn->prepare($sql);
 $stmt_insert->bind_param("sss", $user_id, $user_type, $reason);
 
 if ($stmt_insert->execute()) {
+    $_SESSION['last_log_id'] = $conn->insert_id;
     unset($_SESSION['user_id']);
-    // FIX: Back out to root index
     header("Location: ../index.php?status=success");
     exit();
 } else {
-    echo "Database Error: " . $conn->error;
+    header("Location: ../index.php?error=1");
+    exit();
 }
 ?>

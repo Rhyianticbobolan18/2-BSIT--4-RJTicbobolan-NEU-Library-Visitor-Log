@@ -68,10 +68,12 @@ function buildBranch($userTable, $userAlias, $userIdColumn, $userTypeValue, $fro
     }
 
     $sql = "SELECT h.user_identifier, h.user_type, h.date, h.time, h.reason,
-                $userAlias.firstName, $userAlias.lastName, $userAlias.departmentID,
+                COALESCE($userAlias.firstName, 'Deleted') AS firstName,
+                COALESCE($userAlias.lastName, 'User') AS lastName,
+                $userAlias.departmentID,
                 d.departmentName, $userAlias.status
             FROM history_logs h
-            JOIN $userTable $userAlias ON h.user_identifier = $userAlias.$userIdColumn
+            LEFT JOIN $userTable $userAlias ON h.user_identifier = $userAlias.$userIdColumn
             LEFT JOIN departments d ON $userAlias.departmentID = d.departmentID
             WHERE " . implode(' AND ', $conditions);
 
@@ -150,8 +152,12 @@ $summary = [
 ];
 
 $rangeLabel = 'All time';
-if (!empty($from) || !empty($to)) {
-    $rangeLabel = trim(($from ?: '...') . ' to ' . ($to ?: '...'));
+if (!empty($from) && !empty($to)) {
+    $rangeLabel = date('M d, Y', strtotime($from)) . ' – ' . date('M d, Y', strtotime($to));
+} elseif (!empty($from)) {
+    $rangeLabel = 'From ' . date('M d, Y', strtotime($from));
+} elseif (!empty($to)) {
+    $rangeLabel = 'Up to ' . date('M d, Y', strtotime($to));
 } elseif ($preset === '30d') {
     $rangeLabel = 'Last 30 days';
 } elseif ($preset === '7d') {
@@ -169,6 +175,15 @@ foreach ($trendRows as $row) {
     $trend['labels'][] = $row['date'];
     $trend['counts'][] = (int) $row['total'];
 }
+
+// Avg visits/day — use preset-defined range days, fall back to distinct active days
+if ($preset === '7d')       $daysInRange = 7;
+elseif ($preset === '30d')  $daysInRange = 30;
+elseif ($preset === '90d')  $daysInRange = 90;
+elseif ($preset === 'year') $daysInRange = max(1, (int)date('z') + 1);
+elseif (!empty($from) && !empty($to)) $daysInRange = max(1, (int)((strtotime($to) - strtotime($from)) / 86400) + 1);
+else $daysInRange = max(1, count($trendRows));
+$summary['avgPerDay'] = $daysInRange > 0 ? round($summary['totalVisits'] / $daysInRange, 1) : 0;
 
 $reasonRows = getRows($conn, "SELECT t.reason, COUNT(*) as total FROM ($baseSql) t GROUP BY t.reason ORDER BY total DESC", $types, $params);
 $reasons = [];

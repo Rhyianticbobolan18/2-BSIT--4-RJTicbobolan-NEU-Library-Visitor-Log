@@ -3,10 +3,7 @@ session_start();
 require_once '../includes/db_connect.php';
 require_once '../includes/csrf.php';
 
-if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true) {
-    header("Location: login.php");
-    exit();
-}
+require_once '../includes/session_guard.php';
 
 $adminID = $_SESSION['emplID'];
 $adminQuery = $conn->prepare("SELECT profile_image, firstName, lastName FROM employees WHERE emplID = ?");
@@ -62,11 +59,11 @@ if (isset($_GET['ajax'])) {
     $sortColumn = ($sortBy === 'id') ? "u.$idCol" : "u.lastName";
 
     // Fetch latest login time for today (avoid duplicates)
-    $sql = "SELECT u.*, d.departmentName, h.last_login, COALESCE(vc.visit_count, 0) AS visit_count
+    $sql = "SELECT u.*, d.departmentName, h.last_login, h.last_time_out, COALESCE(vc.visit_count, 0) AS visit_count
             FROM $tableType u
             LEFT JOIN departments d ON u.departmentID = d.departmentID
             LEFT JOIN (
-                SELECT user_identifier, MAX(time) AS last_login
+                SELECT user_identifier, MAX(time) AS last_login, MAX(time_out) AS last_time_out
                 FROM history_logs
                 WHERE date = CURDATE()
                 GROUP BY user_identifier
@@ -110,9 +107,10 @@ if (isset($_GET['ajax'])) {
                 $userTypeLabel = ($tableType === 'students' ? 'Student' : 'Employee');
                 $loginStatus = 'Not logged in';
                 if (!empty($row['last_login'])) {
-                    $loginStatus = 'Logged in today';
-                    $loginTime = date('h:i A', strtotime($row['last_login']));
-                    $loginStatus .= ' ' . $loginTime;
+                    $loginStatus = 'In: ' . date('h:i A', strtotime($row['last_login']));
+                    if (!empty($row['last_time_out'])) {
+                        $loginStatus .= ' | Out: ' . date('h:i A', strtotime($row['last_time_out']));
+                    }
                 }
                 $rows[] = [
                     'name' => trim($row['firstName'] . ' ' . $row['lastName']),
@@ -138,11 +136,15 @@ if (isset($_GET['ajax'])) {
             $loginStatus = 'Not logged in';
             $loginBadgeClass = 'bg-secondary';
             $loginTime = '';
-            
+            $loginTimeOut = '';
+
             if (!empty($row['last_login'])) {
                 $loginStatus = 'Logged in today';
                 $loginBadgeClass = 'bg-success';
                 $loginTime = date('h:i A', strtotime($row['last_login']));
+                if (!empty($row['last_time_out'])) {
+                    $loginTimeOut = date('h:i A', strtotime($row['last_time_out']));
+                }
             }
             
             echo "<tr>";
@@ -170,7 +172,14 @@ if (isset($_GET['ajax'])) {
                 $approvalBtnIcon = $isApproved ? 'bi-shield-x' : 'bi-shield-check';
                 echo "<td class='text-center'><span class='badge {$approvalBadgeClass} mb-1'>{$approvalLabel}</span><br><button class='btn btn-sm {$approvalBtnClass} toggle-approval-btn' data-id='{$row[$idCol]}' data-approved='".($isApproved ? 1 : 0)."' data-name='".htmlspecialchars($row['firstName'].' '.$row['lastName'])."' data-bs-toggle='tooltip' data-bs-placement='top' title='{$approvalBtnTitle}'><i class='bi {$approvalBtnIcon} me-1'></i>{$approvalBtnLabel}</button></td>";
             }
-            echo "<td><span class='badge {$loginBadgeClass}'>{$loginStatus}</span>" . (!empty($loginTime) ? "<br><small class='text-muted'>{$loginTime}</small>" : "") . "</td>";
+            if (!empty($loginTime)) {
+                $timeHtml = "<span class='badge {$loginBadgeClass}'>{$loginStatus}</span>"
+                    . "<br><small class='text-muted'>In: {$loginTime}</small>"
+                    . (!empty($loginTimeOut) ? "<br><small class='text-muted'>Out: {$loginTimeOut}</small>" : "");
+            } else {
+                $timeHtml = "<span class='badge {$loginBadgeClass}'>{$loginStatus}</span>";
+            }
+            echo "<td>{$timeHtml}</td>";
             echo "<td><span class='fw-semibold text-dark'>{$row['visit_count']}</span></td>";
             
             $blockButtonClass = ($row['status'] === 'Blocked') ? 'btn-outline-success' : 'btn-outline-danger';

@@ -194,8 +194,8 @@ if ($statsFrom !== '' || $statsTo !== '') {
 
 // Table Data Query
 $logQuery = "
-    SELECT 
-        h.logID, h.user_identifier, h.user_type, h.date, h.time, h.reason,
+    SELECT
+        h.logID, h.user_identifier, h.user_type, h.date, h.time, h.time_out, h.reason,
         s.firstName as sFN, s.lastName as sLN, e.firstName as eFN, e.lastName as eLN,
         COALESCE(s.profile_image, e.profile_image) as user_pic,
         COALESCE(s.status, e.status) as user_status,
@@ -204,7 +204,7 @@ $logQuery = "
     LEFT JOIN students s ON h.user_identifier = s.studentID AND h.user_type = 'Student'
     LEFT JOIN employees e ON h.user_identifier = e.emplID AND h.user_type = 'Employee'
     LEFT JOIN departments d ON d.departmentID = COALESCE(s.departmentID, e.departmentID)
-    WHERE h.date = '$today' 
+    WHERE h.date = '$today'
     ORDER BY h.time DESC";
 
 $logsResult = $conn->query($logQuery);
@@ -262,10 +262,23 @@ if($logsResult && $logsResult->num_rows > 0) {
             </td>
             <td class='small text-muted'>".htmlspecialchars($row['program'] ?? 'N/A')."</td>
             <td><span class='badge-role ".($uType === 'student' ? 'role-student' : 'role-employee')."'>" . strtoupper($row['user_type']) . "</span></td>
-            <td>
-                <div class='fw-bold small text-blue'>" . date('M d, Y', strtotime($row['date'])) . "</div>
-                <div class='text-muted small'>" . date('h:i A', strtotime($row['time'])) . "</div>
-            </td>
+            <td>";
+
+        $timeOut = $row['time_out'] ?? '';
+        if (empty($timeOut)) {
+            $html .= "<div class='fw-bold small text-blue'>" . date('M d, Y', strtotime($row['date'])) . "</div>
+                <div class='text-muted small'>IN: " . date('h:i A', strtotime($row['time'])) . "</div>
+                <div class='mt-1'><span class='badge bg-success rounded-pill d-inline-flex align-items-center gap-1' style='font-size:10px;'>
+                    <span class='d-inline-block rounded-circle bg-white' style='width:6px;height:6px;animation:pulse-dot 1.4s infinite;flex-shrink:0;'></span>
+                    INSIDE
+                </span></div>";
+        } else {
+            $html .= "<div class='fw-bold small text-blue'>" . date('M d, Y', strtotime($row['date'])) . "</div>
+                <div class='text-muted small'>IN: " . date('h:i A', strtotime($row['time'])) . "</div>
+                <div class='text-muted small'>OUT: " . date('h:i A', strtotime($timeOut)) . "</div>";
+        }
+
+        $html .= "</td>
             <td>
                 <span class='small text-dark fw-medium'>
                     <i class='bi bi-chat-left-text me-1 text-blue'></i> " . htmlspecialchars($row['reason'] ?: 'N/A') . "

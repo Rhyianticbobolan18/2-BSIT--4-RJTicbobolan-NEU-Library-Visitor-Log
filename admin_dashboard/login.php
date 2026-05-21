@@ -77,7 +77,10 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
 }
 
 if (isset($_GET['google_error'])) {
-    $error = urldecode($_GET['google_error']);
+    $error = htmlspecialchars(urldecode($_GET['google_error']), ENT_QUOTES, 'UTF-8');
+}
+if (isset($_GET['expired'])) {
+    $error = "Your session has expired. Please log in again.";
 }
 ?>
 
@@ -155,7 +158,7 @@ if (isset($_GET['google_error'])) {
 
             <?php if(!empty($error)): ?>
                 <div class="alert alert-danger py-2 border-0 small mb-3">
-                    <i class="bi bi-exclamation-triangle-fill me-2"></i><?php echo $error; ?>
+                    <i class="bi bi-exclamation-triangle-fill me-2"></i><?php echo htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?>
                 </div>
             <?php endif; ?>
 

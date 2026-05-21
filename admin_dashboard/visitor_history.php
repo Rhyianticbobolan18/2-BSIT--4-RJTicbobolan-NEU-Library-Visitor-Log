@@ -2,11 +2,7 @@
 session_start();
 require_once '../includes/db_connect.php'; 
 
-// 1. SECURITY CHECK
-if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true) {
-    header("Location: login.php");
-    exit();
-}
+require_once '../includes/session_guard.php';
 
 // --- DATA FETCHING LOGIC (Handles both AJAX and Initial Load) ---
 $search = trim($_GET['search'] ?? '');
@@ -132,7 +128,8 @@ if (isset($_GET['export']) && $_GET['export'] == '1') {
                 'department' => $row['deptName'] ?? 'N/A',
                 'reason' => $row['reason'] ?? '',
                 'date' => $row['date'] ?? '',
-                'time' => $row['time'] ?? ''
+                'time' => $row['time'] ?? '',
+                'time_out' => $row['time_out'] ?? ''
             ];
         }
     }
@@ -157,10 +154,13 @@ if (isset($_GET['ajax']) && $_GET['ajax'] == '1') {
                 <td class="small"><i><?php echo htmlspecialchars($row['reason']); ?></i></td>
                 <td class="fw-bold"><?php echo date('M d, Y', strtotime($row['date'])); ?></td>
                 <td class="text-blue fw-bold"><?php echo date('h:i A', strtotime($row['time'])); ?></td>
+                <td class="fw-bold" style="color:#0f766e;">
+                    <?php echo !empty($row['time_out']) ? date('h:i A', strtotime($row['time_out'])) : '<span class="text-muted small">—</span>'; ?>
+                </td>
             </tr>
         <?php endwhile;
     } else {
-        echo "<tr><td colspan='7' class='text-center py-5 text-muted'><i class='bi bi-search fs-1 d-block mb-3 opacity-25'></i>No records found matching your filters.</td></tr>";
+        echo "<tr><td colspan='8' class='text-center py-5 text-muted'><i class='bi bi-search fs-1 d-block mb-3 opacity-25'></i>No records found matching your filters.</td></tr>";
     }
     exit; // Stop further execution for AJAX requests
 }
@@ -393,6 +393,7 @@ $adminInitials = getInitials($adminData['firstName'] ?? '', $adminData['lastName
                         <th>Reason</th>
                         <th>Date</th>
                         <th>Time In</th>
+                        <th>Time Out</th>
                     </tr>
                 </thead>
                 <tbody id="tableBody">
@@ -437,7 +438,7 @@ function exportHistoryCSV() {
             alert('No rows to export.');
             return;
         }
-        const headers = ['ID Number','Full Name','Role','Department','Reason','Date','Time'];
+        const headers = ['ID Number','Full Name','Role','Department','Reason','Date','Time In','Time Out'];
         const now = new Date();
         const exportStamp = now.toLocaleString('en-US');
         const csv = [
@@ -453,7 +454,8 @@ function exportHistoryCSV() {
                 r.department,
                 r.reason,
                 r.date,
-                r.time
+                r.time,
+                r.time_out || ''
             ].map(v => `"${String(v ?? '').replace(/\s+/g, ' ').trim()}"`);
             csv.push(cols.join(','));
         });
@@ -479,7 +481,7 @@ function exportHistoryPDF() {
             alert('No rows to export.');
             return;
         }
-        const headers = ['ID Number','Full Name','Role','Department','Reason','Date','Time'];
+        const headers = ['ID Number','Full Name','Role','Department','Reason','Date','Time In','Time Out'];
         const data = rows.map(r => [
             r.id,
             r.name,
@@ -487,7 +489,8 @@ function exportHistoryPDF() {
             r.department,
             r.reason,
             r.date,
-            r.time
+            r.time,
+            r.time_out || '—'
         ]);
 
         const { jsPDF } = window.jspdf;

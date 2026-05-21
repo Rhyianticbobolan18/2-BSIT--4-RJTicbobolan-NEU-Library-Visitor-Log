@@ -3,11 +3,7 @@ session_start();
 require_once '../includes/db_connect.php'; 
 require_once '../includes/csrf.php';
 
-// 1. SECURITY CHECK
-if (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true) {
-    header("Location: login.php");
-    exit();
-}
+require_once '../includes/session_guard.php';
 
 $adminID = $_SESSION['emplID']; 
 $adminName = $_SESSION['admin_name'];
@@ -129,6 +125,7 @@ $countBlocked = $blockedRes->fetch_assoc()['total_blocked'] ?? 0;
         .btn-block { background-color: #fee2e2; color: #dc2626; }
         .btn-unblock { background-color: #dcfce7; color: #16a34a; }
         @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; }}
+        @keyframes pulse-dot { 0%,100% { opacity:1; transform:scale(1); } 50% { opacity:0.4; transform:scale(0.7); } }
         .animate-pulse { animation: pulse 1.5s infinite; color: #fff; margin-right: 5px; }
 
           .pagination .page-link { color: var(--neu-blue); border: none; margin: 0 2px; border-radius: 5px; cursor: pointer; }

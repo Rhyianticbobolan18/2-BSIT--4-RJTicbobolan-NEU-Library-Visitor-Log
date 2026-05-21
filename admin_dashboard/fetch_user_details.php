@@ -17,6 +17,36 @@ if (!in_array($type, ['Student', 'Employee'], true)) {
     exit('Invalid Request');
 }
 
+function buildLogItem(array $l): string {
+    $reasonLower = strtolower($l['reason'] ?? '');
+    $dateValue   = htmlspecialchars($l['date'] ?? '');
+    $timeIn      = !empty($l['time'])     ? date('h:i A', strtotime($l['time']))     : '—';
+    $timeOut     = !empty($l['time_out']) ? date('h:i A', strtotime($l['time_out'])) : null;
+
+    $isToday = (($l['date'] ?? '') === date('Y-m-d'));
+    $timeHtml = '<div class="extra-small text-muted"><i class="bi bi-box-arrow-in-right me-1 text-success" style="font-size:0.65rem;"></i>In: ' . $timeIn . '</div>';
+    if ($timeOut !== null) {
+        $timeHtml .= '<div class="extra-small text-muted"><i class="bi bi-box-arrow-right me-1 text-secondary" style="font-size:0.65rem;"></i>Out: ' . $timeOut . '</div>';
+    } elseif ($isToday) {
+        $timeHtml .= '<div class="extra-small" style="color:#16a34a;font-size:0.65rem;"><i class="bi bi-dot"></i>Still inside</div>';
+    }
+
+    return '
+    <div class="list-group-item log-item d-flex align-items-center justify-content-between py-3 border-0 bg-transparent" data-reason="'.$reasonLower.'" data-date="'.$dateValue.'">
+        <div class="d-flex align-items-center">
+            <div class="log-icon-box me-3"><i class="bi bi-book"></i></div>
+            <div>
+                <div class="fw-bold text-dark small">'.htmlspecialchars($l['reason']).'</div>
+                <div class="text-muted extra-small">Main Library</div>
+            </div>
+        </div>
+        <div class="text-end">
+            <div class="fw-bold text-dark small">'.date('M d, Y', strtotime($l['date'])).'</div>
+            '.$timeHtml.'
+        </div>
+    </div>';
+}
+
 // --- AJAX HANDLER FOR FULL LOGS ---
 if (isset($_POST['full_logs']) && $_POST['full_logs'] == 'true') {
     $logSql = "SELECT * FROM history_logs WHERE user_identifier = ? AND user_type = ? ORDER BY date DESC, time DESC";
@@ -26,22 +56,8 @@ if (isset($_POST['full_logs']) && $_POST['full_logs'] == 'true') {
     $logs = $logStmt->get_result();
 
     if ($logs->num_rows > 0) {
-        while($l = $logs->fetch_assoc()) {
-            $reasonLower = strtolower($l['reason'] ?? '');
-            $dateValue = htmlspecialchars($l['date'] ?? '');
-            echo '<div class="list-group-item log-item d-flex align-items-center justify-content-between py-3 border-0 bg-transparent" data-reason="'.$reasonLower.'" data-date="'.$dateValue.'">
-                    <div class="d-flex align-items-center">
-                        <div class="log-icon-box me-3"><i class="bi bi-book"></i></div>
-                        <div>
-                            <div class="fw-bold text-dark small">'.htmlspecialchars($l['reason']).'</div>
-                            <div class="text-muted extra-small">Main Library</div>
-                        </div>
-                    </div>
-                    <div class="text-end">
-                        <div class="fw-bold text-dark small">'.date('M d, Y', strtotime($l['date'])).'</div>
-                        <div class="text-muted extra-small">'.date('h:i A', strtotime($l['time'])).'</div>
-                    </div>
-                  </div>';
+        while ($l = $logs->fetch_assoc()) {
+            echo buildLogItem($l);
         }
     } else {
         echo '<div class="text-center py-4 text-muted small">No activity logs found.</div>';
@@ -65,7 +81,7 @@ if (!$user) { exit('User not found'); }
 
 // Today's Presence
 $today = date('Y-m-d');
-$loginQuery = $conn->prepare("SELECT time FROM history_logs WHERE user_identifier = ? AND date = ? ORDER BY time DESC LIMIT 1");
+$loginQuery = $conn->prepare("SELECT time, time_out FROM history_logs WHERE user_identifier = ? AND date = ? LIMIT 1");
 $loginQuery->bind_param("ss", $id, $today);
 $loginQuery->execute();
 $todayLogin = $loginQuery->get_result()->fetch_assoc();
@@ -78,23 +94,8 @@ $logStmt->execute();
 $initialLogsHtml = "";
 $logs = $logStmt->get_result();
 if ($logs->num_rows > 0) {
-    while($l = $logs->fetch_assoc()) {
-        $reasonLower = strtolower($l['reason'] ?? '');
-        $dateValue = htmlspecialchars($l['date'] ?? '');
-        $initialLogsHtml .= '
-        <div class="list-group-item log-item d-flex align-items-center justify-content-between py-3 border-0 bg-transparent" data-reason="'.$reasonLower.'" data-date="'.$dateValue.'">
-            <div class="d-flex align-items-center">
-                <div class="log-icon-box me-3"><i class="bi bi-book"></i></div>
-                <div>
-                    <div class="fw-bold text-dark small">'.htmlspecialchars($l['reason']).'</div>
-                    <div class="text-muted extra-small">Main Library</div>
-                </div>
-            </div>
-            <div class="text-end">
-                <div class="fw-bold text-dark small">'.date('M d, Y', strtotime($l['date'])).'</div>
-                <div class="text-muted extra-small">'.date('h:i A', strtotime($l['time'])).'</div>
-            </div>
-        </div>';
+    while ($l = $logs->fetch_assoc()) {
+        $initialLogsHtml .= buildLogItem($l);
     }
 } else {
     $initialLogsHtml = '<div class="text-center py-4 text-muted small">No recent activity.</div>';
@@ -209,9 +210,16 @@ $statusColor = (strtolower($user['status']) === 'active') ? '#2ecc71' : '#e74c3c
                 <div class="detail-card">
                     <label class="detail-label">Today's Presence</label>
                     <?php if ($todayLogin): ?>
-                        <span class="detail-value text-success">
-                            <i class="bi bi-dot blinking-dot"></i> In (<?= date('h:i A', strtotime($todayLogin['time'])) ?>)
-                        </span>
+                        <?php if (empty($todayLogin['time_out'])): ?>
+                            <span class="detail-value text-success">
+                                <i class="bi bi-dot blinking-dot"></i> In (<?= date('h:i A', strtotime($todayLogin['time'])) ?>)
+                            </span>
+                        <?php else: ?>
+                            <span class="detail-value d-block" style="line-height:1.6;">
+                                <span class="text-muted" style="font-size:0.78rem;"><i class="bi bi-box-arrow-in-right me-1 text-success"></i>In: <?= date('h:i A', strtotime($todayLogin['time'])) ?></span><br>
+                                <span class="text-muted" style="font-size:0.78rem;"><i class="bi bi-box-arrow-right me-1 text-secondary"></i>Out: <?= date('h:i A', strtotime($todayLogin['time_out'])) ?></span>
+                            </span>
+                        <?php endif; ?>
                     <?php else: ?>
                         <span class="detail-value text-muted">Not In Today</span>
                     <?php endif; ?>

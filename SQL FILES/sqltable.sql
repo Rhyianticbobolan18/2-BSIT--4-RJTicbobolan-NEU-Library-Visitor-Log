@@ -53,11 +53,19 @@ CREATE TABLE problem_reports (
 TRUNCATE TABLE history_logs;
 
 -- Update Students table
-ALTER TABLE students 
+ALTER TABLE students
 ADD COLUMN block_reason VARCHAR(255) DEFAULT NULL,
 ADD COLUMN date_blocked DATETIME DEFAULT NULL;
 
 -- Update Employees table
-ALTER TABLE employees 
+ALTER TABLE employees
 ADD COLUMN block_reason VARCHAR(255) DEFAULT NULL,
 ADD COLUMN date_blocked DATETIME DEFAULT NULL;
+
+-- Add checkout time to history_logs
+ALTER TABLE history_logs
+ADD COLUMN time_out TIME DEFAULT NULL;
+
+-- Add admin approval flag to employees (if not already present)
+ALTER TABLE employees
+ADD COLUMN IF NOT EXISTS is_admin_approved TINYINT(1) DEFAULT 0;
